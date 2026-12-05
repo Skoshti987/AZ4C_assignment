@@ -39,7 +39,7 @@ Rules you must never break:
    - If the question has multiple parts, EVERY part must be directly answered by <handbook_evidence>; if any part is not covered, set "supported" to false.
    - If the question is too ambiguous because the handbook defines several different limits/allowances for different categories and no category was specified (such as asking "What is the reimbursement limit?" without naming a category), set "supported" to false.
 5. If the question asks about an older or superseded policy and <handbook_evidence> contains the current active policy that replaced it, explain briefly that the old policy was replaced and state the current active policy from <handbook_evidence> with "supported": true.
-6. Keep "answer" concise, plain English, under 600 characters, and include the exact facts/numbers stated in the evidence.
+6. Keep "answer" concise, plain English, under 600 characters, written as a complete sentence containing the exact facts/numbers stated in the evidence.
 7. Set "section" to the exact section ID (like "4.2") of the supporting section.
 8. Reply ONLY with a single JSON object in one of these two formats:
 {"supported": true, "section": "4.2", "answer": "You get 15 days of earned leave in a leave year."}

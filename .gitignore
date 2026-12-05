@@ -1,5 +1,12 @@
 data/handbook.md
 data/sample_qa.json
 __pycache__/
+*.py[cod]
 .pytest_cache/
 .env
+.venv/
+venv/
+env/
+*.log
+.DS_Store
+benchmark_output*

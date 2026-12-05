@@ -20,11 +20,11 @@ Evaluated on the 118 section chunks across the 22 covered questions:
 
 | Method | How it works | Top-1 Accuracy | Top-3 Accuracy | MRR | Execution Time |
 | --- | --- | --- | --- | --- | --- |
-| **BM25 (`BM25Retriever`)** | Okapi BM25 ($k_1=1.5, b=0.75$) over stopped/stemmed tokens with section-title weighting and abbreviation/synonym expansion. | 20/22 (90.9%) | 21/22 (95.5%) | 0.932 | 11.3 ms |
-| **Vector (`VectorRetriever`)** | Word 1–2 gram + char 3–5 gram TF-IDF projected with `TruncatedSVD` (LSA) and cosine similarity. | 20/22 (90.9%) | 21/22 (95.5%) | 0.932 | 120.0 ms |
-| **Hybrid (`HybridRetriever`)** | Weighted blend of normalized BM25 (0.55) + Vector (0.45) + section-title/ID cues + supersession resolution. | **21/22 (95.5%)** | **22/22 (100.0%)** | **0.977** | 142.3 ms |
+| **BM25 (`BM25Retriever`)** | Okapi BM25 ($k_1=1.5, b=0.75$) over stopped/stemmed tokens with section-title weighting and abbreviation/synonym expansion. | 20/22 (90.9%) | 21/22 (95.5%) | 0.932 | 6.9 ms |
+| **Vector (`VectorRetriever`)** | Word 1–2 gram + char 3–5 gram TF-IDF projected with `TruncatedSVD` (LSA) and cosine similarity. | 20/22 (90.9%) | 21/22 (95.5%) | 0.932 | 102.6 ms |
+| **Hybrid (`HybridRetriever`)** | Weighted blend of normalized BM25 (0.55) + Vector (0.45) + section-title/ID cues + supersession resolution. | **21/22 (95.5%)** | **22/22 (100.0%)** | **0.977** | 169.0 ms |
 
-**Selection:** **Hybrid retrieval**, because it beats both standalone methods on Top-1 (95.5%), Top-3 (100.0%), and MRR (0.977) by combining BM25 precision on numbers/grades (`G2`, `G4`) with character/LSA recall for differently worded questions, while running locally in ~6.5 ms/query.
+**Selection:** **Hybrid retrieval**, because it beats both standalone methods on Top-1 (95.5%), Top-3 (100.0%), and MRR (0.977) by combining BM25 precision on numbers/grades (`G2`, `G4`) with character/LSA recall for differently worded questions, while running locally in ~7.7 ms/query.
 
 ## 3. Preventing Made-Up Answers
 

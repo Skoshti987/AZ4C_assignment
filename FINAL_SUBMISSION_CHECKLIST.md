@@ -1,31 +1,17 @@
 # Final Submission Checklist – AZ4C Level 4
 
-## 1. Starter Contract & Code Integrity
-- [x] `assistant/` folder and `__init__.py` preserved (`answer` exported).
-- [x] `assistant/llm.py` preserved with `chat(messages, temperature, max_tokens, timeout)`.
-- [x] `assistant/qa.py` preserves `handbook_path()`, `load_handbook()`, and `answer(question)` signatures and `{"answer": str, "section": str | None}` return schema.
-- [x] `tests/test_sample.py` unmodified.
-- [x] `conftest.py` and `data/generate.py` unmodified.
-- [x] Zero hardcoded challenge answers or personal email addresses in source code.
-
-## 2. Implementation & Guardrails
-- [x] Section-based, fixed-size overlapping, and paragraph chunking implemented in `assistant/chunking.py`.
-- [x] BM25, Vector (TF-IDF + LSA), and Hybrid retrieval implemented in `assistant/retrieval.py`.
-- [x] Prompt injection defense, multi-part splitting, conflict detection, evidence threshold, and numeric grounding in `assistant/safety.py`.
-- [x] Deterministic offline fallback (`_extractive_fallback`) verified when LLM endpoint is unreachable.
-
-## 3. Documentation & Deliverables
-- [x] `README.md` updated with all required sections and honest ChatGPT + Antigravity AI disclosure.
-- [x] `RESEARCH.md` filled with freshly measured chunking, retrieval, safety, and 25-question accuracy results.
-- [x] `VIDEO_SCRIPT.md` created for a <= 5-minute screen + voice demonstration.
-- [x] `requirements.txt` includes `pytest`, `numpy`, and `scikit-learn`.
-
-## 4. Verification Before Pushing to GitHub
-- [ ] Confirm `data/handbook.md` and `data/sample_qa.json` were generated with your exact AZ4C invitation email (`python data/generate.py --me <your-invitation-email>` if needed).
-- [x] `python -m pytest tests/test_unit.py -v` passes.
-- [x] `python -m pytest tests/test_sample.py -v` passes.
-- [x] `python -m pytest tests/test_eval_set.py -v` passes.
-- [x] `python -m pytest -v` passes.
-- [x] `python scripts/run_benchmarks.py` passes (25/25).
-- [ ] Initialize Git locally (`git init`, `git add .`, verify `git status` does NOT stage `data/handbook.md`, `data/sample_qa.json`, or `.env`), commit, and push to a public GitHub repository.
-- [ ] Record your <= 5-minute demo video following `VIDEO_SCRIPT.md`, upload unlisted (YouTube / Loom / Google Drive), and submit both links via your AZ4C invitation link.
+- [x] **1. Original starter files preserved:** `assistant/__init__.py`, `assistant/llm.py`, `tests/test_sample.py`, `conftest.py`, `data/generate.py`, and starter function signatures (`handbook_path`, `load_handbook`, `answer`) remain intact.
+- [x] **2. Backend implementation completed:** `assistant/chunking.py`, `assistant/retrieval.py`, `assistant/safety.py`, and `assistant/qa.py` implemented cleanly.
+- [x] **3. Hidden-test readiness reviewed:** Zero hardcoded handbook values, `$HANDBOOK_PATH` support verified, empty/malformed/missing handbook handling and offline fallback verified.
+- [x] **4. Research comparisons completed:** `RESEARCH.md` compares section vs. fixed-size overlap vs. paragraph chunking, and BM25 vs. Vector vs. Hybrid retrieval.
+- [x] **5. Actual accuracy measurements recorded:** Freshly measured benchmark metrics (`scripts/run_benchmarks.py`) recorded in `RESEARCH.md`.
+- [x] **6. Additional tests completed:** 13 deterministic unit tests (`tests/test_unit.py`), 3 Streamlit UI tests (`tests/test_ui.py`), and 25 independent evaluation questions (`tests/eval_questions.json` + `tests/test_eval_set.py`).
+- [x] **7. Code quality checked:** Small single-purpose functions, docstrings, type hints, exception handling, no unused imports or duplicate logic, dependencies listed in `requirements.txt`.
+- [x] **8. README and AI note completed:** `README.md` covers all required sections and explicitly discloses ChatGPT and Antigravity usage.
+- [x] **9. Streamlit UI working:** `app.py` runs cleanly from project root (`streamlit run app.py`) with enterprise navy/teal theme, readiness indicator, sidebar topics, suggested questions, chat bubbles, source badges, fallback notices, and Clear Chat.
+- [x] **10. Backend/UI integration tested:** Verified via `tests/test_ui.py` and live 10-scenario integration testing against `data/handbook.md` and Ollama `llama3.2`.
+- [x] **11. Video script prepared:** `VIDEO_SCRIPT.md` covers UI demos and one technical design choice within 5 minutes.
+- [x] **12. GitHub repository checked:** `.gitignore` reviewed; `git status` and `git ls-files` verified.
+- [x] **13. Public GitHub push verified:** Pushed cleanly to `https://github.com/Skoshti987/AZ4C_assignment.git` on `main`.
+- [x] **14. Generated data excluded:** `data/handbook.md` and `data/sample_qa.json` are excluded from Git via `.gitignore`.
+- [x] **15. API keys excluded:** No `.env` file, credentials, or API keys are stored or committed.
