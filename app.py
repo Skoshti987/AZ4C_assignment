@@ -14,7 +14,7 @@ import urllib.request
 import streamlit as st
 
 from assistant.chunking import chunk_by_section
-from assistant.qa import answer, handbook_path, load_handbook
+from assistant.qa import _get_index, answer, handbook_path, load_handbook
 
 # Candidate suggested questions mapped to topic keywords checked in the actual handbook
 _SUGGESTED_CANDIDATES: list[tuple[str, str]] = [
@@ -170,20 +170,14 @@ _CUSTOM_CSS = """
 """
 
 
-def _check_handbook_topics_and_suggestions() -> tuple[bool, list[str], list[str]]:
-    """Inspect the actual handbook to list supported chapters and valid suggested questions."""
-    if not handbook_path().exists():
-        return False, [], []
-    try:
-        text = load_handbook()
-    except OSError:
-        return False, [], []
-
+@st.cache_data(show_spinner=False)
+def _load_handbook_metadata_cached(path_str: str, mtime_ns: int) -> tuple[list[str], list[str]]:
+    """Parse handbook topics and verified suggested questions once per file version."""
+    text = load_handbook()
     chunks = chunk_by_section(text)
     active_chunks = [c for c in chunks if not c.is_superseded]
     active_text = "\n".join(f"{c.section_title} {c.body}".lower() for c in active_chunks)
 
-    # Extract unique active chapter titles in handbook order (skip Appendix A superseded)
     seen_chapters: set[str] = set()
     topics: list[str] = []
     for ch in active_chunks:
@@ -193,13 +187,34 @@ def _check_handbook_topics_and_suggestions() -> tuple[bool, list[str], list[str]
             topics.append(label)
 
     suggestions = [q for q, kw in _SUGGESTED_CANDIDATES if kw in active_text]
-    return True, topics, suggestions
+    return topics, suggestions
 
 
-def _check_model_reachability(timeout: float = 1.5) -> bool:
-    """Check whether the configured LLM endpoint responds without exposing URLs or keys."""
-    base = os.environ.get("LLM_BASE_URL", "http://localhost:11434/v1").rstrip("/")
-    key = os.environ.get("LLM_API_KEY", "")
+@st.cache_resource(show_spinner=False)
+def _warm_backend_index(path_str: str, mtime_ns: int) -> bool:
+    """Pre-build and cache the hybrid retrieval index on startup."""
+    _get_index()
+    return True
+
+
+def _check_handbook_topics_and_suggestions() -> tuple[bool, list[str], list[str]]:
+    """Inspect the actual handbook to list supported chapters and valid suggested questions."""
+    hb = handbook_path()
+    if not hb.exists():
+        return False, [], []
+    try:
+        mtime_ns = hb.stat().st_mtime_ns
+        topics, suggestions = _load_handbook_metadata_cached(str(hb), mtime_ns)
+        _warm_backend_index(str(hb), mtime_ns)
+        return True, topics, suggestions
+    except OSError:
+        return False, [], []
+
+
+@st.cache_data(ttl=15, show_spinner=False)
+def _check_model_reachability_cached(base: str, has_key: bool, timeout: float = 0.5) -> bool:
+    """Cached reachability check so Streamlit reruns never block on repeated HTTP probes."""
+    key = os.environ.get("LLM_API_KEY", "") if has_key else ""
     headers = {}
     if key:
         headers["Authorization"] = f"Bearer {key}"
@@ -210,6 +225,13 @@ def _check_model_reachability(timeout: float = 1.5) -> bool:
             return 200 <= resp.status < 400
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError, OSError):
         return False
+
+
+def _check_model_reachability(timeout: float = 0.5) -> bool:
+    """Check whether the configured LLM endpoint responds without exposing URLs or keys."""
+    base = os.environ.get("LLM_BASE_URL", "http://localhost:11434/v1").rstrip("/")
+    has_key = bool(os.environ.get("LLM_API_KEY", ""))
+    return _check_model_reachability_cached(base, has_key, timeout=timeout)
 
 
 def _normalize_backend_result(raw_result: object) -> tuple[str, str | None]:
@@ -262,13 +284,20 @@ def _render_assistant_message(ans: str, section: str | None, model_offline_note:
     )
 
 
-def _handle_question(question_text: str, model_online: bool) -> None:
+def _handle_question(question_text: str, model_online: bool, fast_mode: bool = False) -> None:
     cleaned = question_text.strip()
     if not cleaned:
         return
 
     st.session_state.messages.append({"role": "user", "content": cleaned})
-    with st.spinner("Searching handbook and verifying policy..."):
+    prev_fast = os.environ.get("ASSISTANT_FAST_MODE")
+    if fast_mode:
+        os.environ["ASSISTANT_FAST_MODE"] = "1"
+    else:
+        os.environ.pop("ASSISTANT_FAST_MODE", None)
+
+    spinner_msg = "Searching handbook..." if fast_mode else "Searching handbook and verifying policy..."
+    with st.spinner(spinner_msg):
         try:
             raw = answer(cleaned)
             ans, sec = _normalize_backend_result(raw)
@@ -279,13 +308,18 @@ def _handle_question(question_text: str, model_online: bool) -> None:
         except Exception:
             ans, sec = "Please ask HR", None
             err_msg = "An unexpected error occurred while consulting the handbook."
+        finally:
+            if prev_fast is None:
+                os.environ.pop("ASSISTANT_FAST_MODE", None)
+            else:
+                os.environ["ASSISTANT_FAST_MODE"] = prev_fast
 
     st.session_state.messages.append(
         {
             "role": "assistant",
             "content": ans,
             "section": sec,
-            "offline_note": not model_online,
+            "offline_note": (not model_online) and (not fast_mode),
             "error": err_msg,
         }
     )
@@ -328,6 +362,12 @@ def main() -> None:
         if st.button("🗑️ Clear Chat", use_container_width=True):
             st.session_state.messages = []
             st.rerun()
+
+        fast_mode = st.toggle(
+            "⚡ Fast Mode (~10ms)",
+            value=False,
+            help="Uses instant grounded handbook extraction without waiting for local Ollama CPU inference.",
+        )
 
         st.divider()
         with st.expander("📚 Supported Handbook Topics", expanded=False):
@@ -396,7 +436,7 @@ def main() -> None:
         cols = st.columns(len(suggested_questions))
         for idx, (col, q_text) in enumerate(zip(cols, suggested_questions)):
             if col.button(q_text, key=f"suggested_{idx}", use_container_width=True):
-                _handle_question(q_text, model_online)
+                _handle_question(q_text, model_online, fast_mode=fast_mode)
                 st.rerun()
 
     # Render chat history
@@ -418,7 +458,7 @@ def main() -> None:
         if not user_prompt.strip():
             st.warning("Please enter a question about company HR policies.")
         else:
-            _handle_question(user_prompt, model_online)
+            _handle_question(user_prompt, model_online, fast_mode=fast_mode)
             st.rerun()
 
     st.markdown(

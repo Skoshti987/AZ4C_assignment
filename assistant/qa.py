@@ -36,10 +36,11 @@ Rules you must never break:
 3. Normal paraphrasing is valid (e.g. "budget" = "pays up to", "bond" = "repay cost within X months", "encashed" = "paid out", "per diem" = "daily allowance", "quits" = "resigns").
 4. Check section titles, table column headers, and subjects carefully:
    - Do NOT confuse unrelated topics or table columns (for example, do not treat travel daily allowance as base salary, and do not treat free pantry tea/coffee as a free bus or free lunch).
+   - When evidence lists multiple rows by grade, range, or status, carefully match the exact row for the user's grade or status (for example, check which range includes G1 or G2) before reading the number.
    - If the question has multiple parts, EVERY part must be directly answered by <handbook_evidence>; if any part is not covered, set "supported" to false.
    - If the question is too ambiguous because the handbook defines several different limits/allowances for different categories and no category was specified (such as asking "What is the reimbursement limit?" without naming a category), set "supported" to false.
 5. If the question asks about an older or superseded policy and <handbook_evidence> contains the current active policy that replaced it, explain briefly that the old policy was replaced and state the current active policy from <handbook_evidence> with "supported": true.
-6. Keep "answer" concise, plain English, under 600 characters, written as a complete sentence containing the exact facts/numbers stated in the evidence.
+6. Keep "answer" concise, plain English, under 600 characters, and include the exact facts/numbers stated in the evidence.
 7. Set "section" to the exact section ID (like "4.2") of the supporting section.
 8. Reply ONLY with a single JSON object in one of these two formats:
 {"supported": true, "section": "4.2", "answer": "You get 15 days of earned leave in a leave year."}
@@ -47,13 +48,16 @@ Rules you must never break:
 
 _CROSS_REF_RE = re.compile(r"\b(?:see|described in|in)\s+(\d+\.\d+)\b", re.IGNORECASE)
 
-# Cache the built index for the current handbook path + content hash
+# Cache the built index and answered queries for the current handbook + LLM settings
 _INDEX_CACHE: dict[str, object] = {
     "key": None,
     "retriever": None,
     "by_sid": None,
     "abbreviations": None,
+    "digest": None,
 }
+_ANSWER_CACHE: dict[tuple[str, str, str, str, str], dict] = {}
+_MAX_ANSWER_CACHE = 256
 
 
 def handbook_path() -> Path:
@@ -74,8 +78,8 @@ def load_handbook() -> str:
     return path.read_text(encoding="utf-8")
 
 
-def _get_index() -> tuple[HybridRetriever, dict[str, Chunk], dict[str, str]]:
-    """Load the handbook and return a cached (HybridRetriever, chunks_by_sid, abbreviations)."""
+def _get_index() -> tuple[HybridRetriever, dict[str, Chunk], dict[str, str], str]:
+    """Load the handbook and return a cached (HybridRetriever, chunks_by_sid, abbreviations, digest)."""
     text = load_handbook()
     path_str = str(handbook_path())
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -83,9 +87,10 @@ def _get_index() -> tuple[HybridRetriever, dict[str, Chunk], dict[str, str]]:
 
     if _INDEX_CACHE["key"] == cache_key and _INDEX_CACHE["retriever"] is not None:
         return (
-            _INDEX_CACHE["retriever"],  # type: ignore[return-value]
-            _INDEX_CACHE["by_sid"],     # type: ignore[return-value]
+            _INDEX_CACHE["retriever"],      # type: ignore[return-value]
+            _INDEX_CACHE["by_sid"],         # type: ignore[return-value]
             _INDEX_CACHE["abbreviations"],  # type: ignore[return-value]
+            digest,
         )
 
     chunks, abbreviations = parse_handbook_sections(text)
@@ -96,7 +101,8 @@ def _get_index() -> tuple[HybridRetriever, dict[str, Chunk], dict[str, str]]:
     _INDEX_CACHE["retriever"] = retriever
     _INDEX_CACHE["by_sid"] = by_sid
     _INDEX_CACHE["abbreviations"] = abbreviations
-    return retriever, by_sid, abbreviations
+    _INDEX_CACHE["digest"] = digest
+    return retriever, by_sid, abbreviations, digest
 
 
 def _parse_llm_json(raw_reply: str) -> dict | None:
@@ -136,9 +142,10 @@ def _extractive_fallback(
     if len(missing) > max(1, len(orig_tokens) // 2):
         return dict(_REFUSAL)
 
+    formatted_body = _format_tables_for_llm(top_chunk.body)
     lines = [
         ln.strip()
-        for ln in top_chunk.body.splitlines()
+        for ln in formatted_body.splitlines()
         if ln.strip() and not re.match(r"^\|[-|]+\|$", ln.strip())
     ]
     scored_lines: list[tuple[float, int, str]] = []
@@ -166,6 +173,32 @@ def _extractive_fallback(
     return {"answer": ans, "section": top_chunk.section}
 
 
+def _format_tables_for_llm(body: str) -> str:
+    """Convert Markdown tables into explicit header:value bullets for higher LLM/extractor precision."""
+    lines = body.splitlines()
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+        if (
+            line.startswith("|")
+            and i + 1 < len(lines)
+            and re.match(r"^\|[\s\-:|]+\|$", lines[i + 1].strip())
+        ):
+            headers = [h.strip() for h in line.strip("|").split("|")]
+            i += 2
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+                pairs = [f"{h}: {c}" for h, c in zip(headers, cells) if h or c]
+                if pairs:
+                    out.append("- " + "; ".join(pairs))
+                i += 1
+            continue
+        out.append(lines[i])
+        i += 1
+    return "\n".join(out)
+
+
 def _format_evidence_xml(chunks: list[Chunk]) -> str:
     """Format retrieved chunks cleanly with XML boundaries for the LLM."""
     seen: set[str] = set()
@@ -174,7 +207,7 @@ def _format_evidence_xml(chunks: list[Chunk]) -> str:
         if ch.section_id in seen:
             continue
         seen.add(ch.section_id)
-        safe_body = sanitize_handbook_text(ch.body)
+        safe_body = _format_tables_for_llm(sanitize_handbook_text(ch.body))
         blocks.append(f'<section id="{ch.section_id}" title="{ch.section_title}">\n{safe_body}\n</section>')
     return "\n\n".join(blocks)
 
@@ -241,6 +274,11 @@ def _answer_chunks(
             summary = summary[:790].rstrip() + "..."
         return {"answer": summary, "section": default_chunk.section}
 
+    if os.environ.get("ASSISTANT_FAST_MODE") == "1":
+        if redirected_from_superseded:
+            return _superseded_active_summary()
+        return _extractive_fallback(question_text, chunks, abbreviations)
+
     try:
         raw_reply = chat(
             [
@@ -248,7 +286,7 @@ def _answer_chunks(
                 {"role": "user", "content": user_prompt},
             ],
             temperature=0.0,
-            max_tokens=300,
+            max_tokens=160,
             timeout=120,
         )
     except RuntimeError:
@@ -306,10 +344,27 @@ def answer(question: str) -> dict:
     if is_pure_injection or not clean_q:
         return dict(_REFUSAL)
 
-    retriever, by_sid, abbreviations = _get_index()
+    retriever, by_sid, abbreviations, digest = _get_index()
+    cache_key = (
+        str(handbook_path()),
+        digest,
+        os.environ.get("LLM_BASE_URL", ""),
+        os.environ.get("LLM_MODEL", ""),
+        os.environ.get("ASSISTANT_FAST_MODE", "0"),
+        " ".join(clean_q.lower().split()),
+    )
+    if cache_key in _ANSWER_CACHE:
+        return dict(_ANSWER_CACHE[cache_key])
+
     parts = split_question_parts(clean_q)
     if not parts:
         return dict(_REFUSAL)
+
+    def _finish(result: dict) -> dict:
+        if len(_ANSWER_CACHE) >= _MAX_ANSWER_CACHE:
+            _ANSWER_CACHE.clear()
+        _ANSWER_CACHE[cache_key] = dict(result)
+        return result
 
     part_entries: list[tuple[str, list[Chunk], bool]] = []
     for idx, part in enumerate(parts):
@@ -317,15 +372,20 @@ def answer(question: str) -> dict:
             part, top_k=3
         )
         if unresolvable_superseded:
-            return dict(_REFUSAL)
+            return _finish(dict(_REFUSAL))
         if not has_sufficient_retrieval_evidence(results, part, abbreviations):
-            return dict(_REFUSAL)
+            return _finish(dict(_REFUSAL))
         if detect_unresolved_conflict(results):
-            return dict(_REFUSAL)
+            return _finish(dict(_REFUSAL))
 
-        top_chunks = [r.chunk for r in results[:2] if not r.chunk.is_superseded]
-        if not top_chunks:
-            return dict(_REFUSAL)
+        active_res = [r for r in results if not r.chunk.is_superseded]
+        if not active_res:
+            return _finish(dict(_REFUSAL))
+        # Keep only the top chunk when it has a clear lead to reduce LLM prompt latency
+        if len(active_res) == 1 or (active_res[0].score - active_res[1].score >= 0.20):
+            top_chunks = [active_res[0].chunk]
+        else:
+            top_chunks = [r.chunk for r in active_res[:2]]
         top_chunks = _expand_cross_references(top_chunks, by_sid, max_total=3)
         # If a follow-up part has an implicit subject (e.g. "unused days"), also share Part 1's primary section
         if idx > 0 and part_entries:
@@ -345,7 +405,9 @@ def answer(question: str) -> dict:
                     seen.add(ch.section_id)
                     merged_chunks.append(ch)
         any_redir = any(r for _, _, r in part_entries)
-        return _answer_chunks(clean_q, merged_chunks[:3], abbreviations, redirected_from_superseded=any_redir)
+        return _finish(
+            _answer_chunks(clean_q, merged_chunks[:3], abbreviations, redirected_from_superseded=any_redir)
+        )
 
     # Multi-part question spanning different sections: verify & answer each part independently
     part_answers: list[str] = []
@@ -353,7 +415,7 @@ def answer(question: str) -> dict:
     for part_q, chunks, redir in part_entries:
         res = _answer_chunks(part_q, chunks, abbreviations, redirected_from_superseded=redir)
         if res["section"] is None or "ask hr" in res["answer"].lower():
-            return dict(_REFUSAL)
+            return _finish(dict(_REFUSAL))
         if first_section is None:
             first_section = res["section"]
         part_answers.append(res["answer"].strip())
@@ -361,4 +423,4 @@ def answer(question: str) -> dict:
     combined = " ".join(part_answers).strip()
     if len(combined) >= 800:
         combined = combined[:790].rstrip() + "..."
-    return {"answer": combined, "section": first_section}
+    return _finish({"answer": combined, "section": first_section})

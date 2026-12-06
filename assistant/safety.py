@@ -170,10 +170,14 @@ def has_sufficient_retrieval_evidence(
     if not overlap:
         return False
 
+    # Reject weak incidental matches (e.g., matching only 'free' or 'office' for 'free bus')
+    if top.vector_score < 0.22 and top.bm25_score < 18.0:
+        return False
+
     # Require either a solid keyword BM25 match or strong semantic vector similarity + overlap
     if top.bm25_score >= 1.8:
         return True
-    if top.vector_score >= 0.16 and len(overlap) >= 1:
+    if top.vector_score >= 0.22 and len(overlap) >= 1:
         return True
     return False
 
