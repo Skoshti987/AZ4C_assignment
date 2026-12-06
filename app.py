@@ -1,6 +1,6 @@
-"""Streamlit web interface for the Tarangini Softworks HR Policy Assistant.
+"""Modern Streamlit web interface for the Tarangini Softworks HR Policy Assistant.
 
-Uses the existing backend directly via `from assistant.qa import answer` without
+Calls the existing backend directly via `from assistant.qa import answer` without
 duplicating retrieval, safety, or LLM logic.
 """
 from __future__ import annotations
@@ -13,250 +13,477 @@ import urllib.request
 
 import streamlit as st
 
-from assistant.chunking import chunk_by_section
-from assistant.qa import _get_index, answer, handbook_path, load_handbook
+from assistant.qa import _get_index, answer, handbook_path
 
-# Candidate suggested questions mapped to topic keywords checked in the actual handbook
-_SUGGESTED_CANDIDATES: list[tuple[str, str]] = [
-    ("What is the casual leave policy?", "casual leave"),
-    ("What is the work-from-home policy?", "work from home"),
-    ("What are the working hours?", "working week"),
-    ("What is the attendance policy?", "attendance"),
+# Candidate suggested question cards: (question, category_tag, helper_subtitle, handbook_keyword)
+_SUGGESTED_CARDS: list[tuple[str, str, str, str]] = [
+    (
+        "What is the casual leave policy?",
+        "Leave Policies",
+        "Annual days, stretch limits & carry-forward rules",
+        "casual leave",
+    ),
+    (
+        "How can I apply for leave?",
+        "Leave Process",
+        "HR portal steps, advance notice & approval timeline",
+        "apply for every kind of leave",
+    ),
+    (
+        "What is the work-from-home policy?",
+        "Work From Home",
+        "Weekly remote allowance & mandatory anchor day",
+        "work from home",
+    ),
+    (
+        "What are the office working hours?",
+        "Working Hours",
+        "Standard weekly hours, core hours & meal breaks",
+        "working week",
+    ),
 ]
+
+# Sidebar policy categories verified dynamically against the active handbook
+_POLICY_CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
+    ("Leave Policies", ("casual leave", "earned leave", "sick leave")),
+    ("Attendance", ("recording attendance", "late arrival", "attendance")),
+    ("Working Hours", ("office hours", "working week", "core hours")),
+    ("Work From Home", ("hybrid work", "work from home")),
+    ("Employee Benefits", ("health insurance", "allowance", "provident fund")),
+    ("Workplace Guidelines", ("code of conduct", "office and facilities", "information security")),
+]
+
+_BRAND_SVG = """
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <linearGradient id="hrGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F2942"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+  </defs>
+  <rect width="36" height="36" rx="10" fill="url(#hrGrad)"/>
+  <path d="M11 11.5C11 10.6716 11.6716 10 12.5 10H20.5L25 14.5V24.5C25 25.3284 24.3284 26 23.5 26H12.5C11.6716 26 11 25.3284 11 24.5V11.5Z" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M20 10V15H25" stroke="#5EEAD4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M14.5 18.5H21.5M14.5 21.8H19" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
+</svg>
+"""
+
+_HERO_SVG = """
+<svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <linearGradient id="heroBg" x1="0" y1="0" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F2942"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+  </defs>
+  <rect width="56" height="56" rx="16" fill="url(#heroBg)"/>
+  <circle cx="28" cy="22" r="7" stroke="#FFFFFF" stroke-width="2.2"/>
+  <path d="M16 40C16 34.4772 21.3726 30 28 30C34.6274 30 40 34.4772 40 40" stroke="#99F6E4" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="43" cy="14" r="5" fill="#14B8A6" stroke="#FFFFFF" stroke-width="1.8"/>
+</svg>
+"""
 
 _CUSTOM_CSS = """
 <style>
+    :root {
+        --navy: #0F2942;
+        --navy-soft: #163A5C;
+        --teal: #0D9488;
+        --teal-soft: #E6F4F3;
+        --bg: #F8FAFC;
+        --surface: #FFFFFF;
+        --border: #E2E8F0;
+        --text: #0F172A;
+        --muted: #475569;
+    }
+
+    #MainMenu { visibility: hidden; }
+    footer { visibility: hidden; }
+    header[data-testid="stHeader"] {
+        background: transparent !important;
+    }
+
     html, body, .stApp {
-        background-color: #F6F8FB !important;
-        color: #0F172A !important;
-        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+        background-color: var(--bg) !important;
+        color: var(--text) !important;
+        font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
         font-size: 16px;
     }
-    .stApp p, .stApp li, .stApp label, .stApp span, .stApp div {
-        color: inherit;
+
+    .block-container {
+        max-width: 980px !important;
+        padding-top: 1.4rem !important;
+        padding-bottom: 2.5rem !important;
     }
+
+    /* Sidebar polish */
     section[data-testid="stSidebar"] {
-        background-color: #FFFFFF !important;
-        border-right: 1px solid #CBD5E1;
-        color: #0F172A !important;
+        background-color: var(--surface) !important;
+        border-right: 1px solid var(--border) !important;
     }
     section[data-testid="stSidebar"] p,
     section[data-testid="stSidebar"] li,
     section[data-testid="stSidebar"] span,
-    section[data-testid="stSidebar"] label,
-    section[data-testid="stSidebar"] .stMarkdown {
-        color: #0F172A !important;
-        font-size: 0.98rem !important;
-        line-height: 1.55 !important;
+    section[data-testid="stSidebar"] label {
+        color: var(--text) !important;
+        font-size: 0.95rem !important;
+        line-height: 1.5 !important;
     }
-    section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {
-        color: #334155 !important;
-        font-size: 0.9rem !important;
+    .sb-brand {
+        display: flex;
+        align-items: center;
+        gap: 0.7rem;
+        padding: 0.25rem 0 0.5rem 0;
     }
-    .stButton > button {
-        background-color: #FFFFFF !important;
-        color: #0F2942 !important;
-        border: 1.5px solid #CBD5E1 !important;
-        border-radius: 10px !important;
-        font-size: 0.98rem !important;
-        font-weight: 600 !important;
-        padding: 0.6rem 0.9rem !important;
-        min-height: 3rem !important;
-        line-height: 1.35 !important;
-        transition: all 0.15s ease;
+    .sb-brand-title {
+        font-size: 1.05rem;
+        font-weight: 700;
+        color: var(--navy);
+        line-height: 1.2;
     }
-    .stButton > button:hover {
-        background-color: #EFF6FF !important;
-        border-color: #0D9488 !important;
-        color: #0F2942 !important;
+    .sb-brand-sub {
+        font-size: 0.82rem;
+        color: var(--muted);
     }
-    [data-testid="stChatInput"] textarea {
-        color: #0F172A !important;
-        background-color: #FFFFFF !important;
-        font-size: 1.02rem !important;
+    .sb-section-label {
+        font-size: 0.76rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        margin: 0.85rem 0 0.45rem 0;
     }
-    .hr-header-card {
-        background: linear-gradient(135deg, #0F2942 0%, #163A5C 100%);
-        color: #FFFFFF !important;
-        padding: 1.45rem 1.75rem;
-        border-radius: 14px;
-        margin-bottom: 1.1rem;
-        box-shadow: 0 4px 14px rgba(15, 41, 66, 0.14);
+    .sb-cat-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin-bottom: 0.4rem;
+    }
+    .sb-cat-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        padding: 0.3rem 0.65rem;
+        border-radius: 999px;
+        background-color: #F1F5F9;
+        border: 1px solid #CBD5E1;
+        color: #0F2942;
+        font-size: 0.83rem;
+        font-weight: 600;
+    }
+    .sb-notice-box {
+        background-color: #F8FAFC;
+        border: 1px solid #CBD5E1;
+        border-left: 3px solid var(--teal);
+        border-radius: 10px;
+        padding: 0.75rem 0.9rem;
+        font-size: 0.88rem;
+        line-height: 1.5;
+        color: #334155;
+        margin-top: 0.4rem;
+    }
+
+    /* Top navigation bar */
+    .top-navbar {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 0.95rem 1.35rem;
+        margin-bottom: 1.15rem;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
         display: flex;
         justify-content: space-between;
         align-items: center;
         flex-wrap: wrap;
+        gap: 0.8rem;
+    }
+    .nav-left {
+        display: flex;
+        align-items: center;
         gap: 0.85rem;
     }
-    .hr-header-title {
+    .nav-title-row {
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        flex-wrap: wrap;
+    }
+    .nav-title {
+        font-size: 1.25rem;
+        font-weight: 700;
+        color: var(--navy);
+        letter-spacing: -0.015em;
         margin: 0;
-        font-size: 1.85rem;
-        font-weight: 700;
-        letter-spacing: -0.01em;
-        color: #FFFFFF !important;
     }
-    .hr-header-company {
-        font-size: 0.95rem;
+    .nav-company-tag {
+        font-size: 0.76rem;
         font-weight: 700;
+        color: #0F5E59;
+        background-color: var(--teal-soft);
+        border: 1px solid #99D5CF;
+        border-radius: 999px;
+        padding: 0.16rem 0.6rem;
         text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: #5EEAD4 !important;
-        margin-bottom: 0.25rem;
+        letter-spacing: 0.04em;
     }
-    .hr-header-sub {
-        margin: 0.25rem 0 0 0;
-        font-size: 1.05rem;
-        color: #E2E8F0 !important;
+    .nav-subtitle {
+        font-size: 0.9rem;
+        color: var(--muted);
+        margin: 0.1rem 0 0 0;
     }
-    .hr-status-pill {
+    .status-pill {
         display: inline-flex;
         align-items: center;
-        gap: 0.45rem;
-        padding: 0.45rem 0.95rem;
+        gap: 0.42rem;
+        padding: 0.38rem 0.85rem;
         border-radius: 999px;
-        font-size: 0.92rem;
+        font-size: 0.84rem;
         font-weight: 600;
         white-space: nowrap;
     }
-    .hr-status-ready {
-        background-color: rgba(13, 148, 136, 0.26);
-        color: #CCFBF1 !important;
-        border: 1px solid rgba(94, 234, 212, 0.55);
+    .status-ready {
+        background-color: #ECFDF5;
+        color: #065F46;
+        border: 1px solid #A7F3D0;
     }
-    .hr-status-warn {
-        background-color: rgba(245, 158, 11, 0.26);
-        color: #FEF3C7 !important;
-        border: 1px solid rgba(252, 211, 77, 0.55);
+    .status-warn {
+        background-color: #FFFBEB;
+        color: #92400E;
+        border: 1px solid #FDE68A;
     }
-    .hr-status-err {
-        background-color: rgba(239, 68, 68, 0.28);
-        color: #FEE2E2 !important;
-        border: 1px solid rgba(252, 165, 165, 0.55);
+    .status-err {
+        background-color: #FEF2F2;
+        color: #991B1B;
+        border: 1px solid #FECACA;
     }
-    .hr-welcome-card {
-        background-color: #FFFFFF;
-        color: #0F172A !important;
-        border: 1px solid #CBD5E1;
-        border-left: 5px solid #0D9488;
-        border-radius: 12px;
-        padding: 1.2rem 1.35rem;
-        margin-bottom: 1.1rem;
-        font-size: 1.05rem;
-        line-height: 1.6;
-        box-shadow: 0 2px 6px rgba(15, 41, 66, 0.05);
-    }
-    .hr-chat-row-user {
+
+    /* Hero card */
+    .hero-card {
+        background: linear-gradient(135deg, #FFFFFF 0%, #F0FDFA 100%);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 1.85rem 1.8rem;
+        margin-bottom: 1.15rem;
+        box-shadow: 0 4px 16px rgba(15, 41, 66, 0.05);
         display: flex;
-        justify-content: flex-end;
-        margin: 0.75rem 0;
+        align-items: center;
+        gap: 1.3rem;
     }
-    .hr-bubble-user {
-        background-color: #0F2942;
+    .hero-headline {
+        font-size: 1.85rem;
+        font-weight: 800;
+        letter-spacing: -0.025em;
+        color: var(--navy);
+        margin: 0 0 0.4rem 0;
+        line-height: 1.2;
+    }
+    .hero-desc {
+        font-size: 1.03rem;
+        color: var(--muted);
+        margin: 0;
+        line-height: 1.55;
+    }
+
+    /* Suggested question card buttons */
+    .stButton > button {
+        background-color: var(--surface) !important;
+        color: var(--text) !important;
+        border: 1px solid var(--border) !important;
+        border-radius: 12px !important;
+        padding: 0.8rem 1rem !important;
+        font-size: 0.96rem !important;
+        font-weight: 600 !important;
+        line-height: 1.4 !important;
+        text-align: left !important;
+        min-height: 3.3rem !important;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
+        transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease !important;
+    }
+    .stButton > button:hover {
+        border-color: var(--teal) !important;
+        background-color: #F0FDFA !important;
+        color: var(--navy) !important;
+        box-shadow: 0 4px 12px rgba(13, 148, 136, 0.12) !important;
+        transform: translateY(-1px);
+    }
+
+    /* Chat messages */
+    .chat-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.7rem;
+        margin: 0.9rem 0;
+    }
+    .chat-row-user {
+        justify-content: flex-end;
+    }
+    .chat-row-assistant {
+        justify-content: flex-start;
+    }
+    .avatar {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.82rem;
+        font-weight: 700;
+        flex-shrink: 0;
+        margin-top: 0.15rem;
+    }
+    .avatar-user {
+        background-color: #E2E8F0;
+        color: var(--navy);
+        border: 1px solid #CBD5E1;
+    }
+    .avatar-bot {
+        background: linear-gradient(135deg, #0F2942 0%, #0D9488 100%);
+        color: #FFFFFF;
+    }
+    .bubble-user {
+        background: linear-gradient(135deg, #0F2942 0%, #163A5C 100%);
         color: #FFFFFF !important;
         padding: 0.9rem 1.15rem;
-        border-radius: 14px 14px 4px 14px;
-        max-width: 78%;
-        font-size: 1.06rem;
+        border-radius: 16px 16px 4px 16px;
+        max-width: 76%;
+        font-size: 1.02rem;
         line-height: 1.55;
-        box-shadow: 0 2px 6px rgba(15, 41, 66, 0.12);
+        box-shadow: 0 2px 8px rgba(15, 41, 66, 0.14);
     }
-    .hr-chat-row-assistant {
-        display: flex;
-        justify-content: flex-start;
-        margin: 0.75rem 0;
-    }
-    .hr-bubble-assistant {
-        background-color: #FFFFFF;
-        color: #0F172A !important;
-        border: 1px solid #CBD5E1;
+    .bubble-assistant {
+        background-color: var(--surface);
+        color: var(--text) !important;
+        border: 1px solid var(--border);
         padding: 1.05rem 1.25rem;
-        border-radius: 14px 14px 14px 4px;
+        border-radius: 16px 16px 16px 4px;
         max-width: 82%;
-        font-size: 1.06rem;
-        line-height: 1.6;
-        box-shadow: 0 2px 8px rgba(15, 41, 66, 0.06);
+        font-size: 1.02rem;
+        line-height: 1.62;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
     }
-    .hr-source-badge {
-        display: inline-block;
+    .bubble-assistant p {
+        margin: 0 0 0.55rem 0;
+        color: var(--text) !important;
+        font-size: 1.02rem;
+        line-height: 1.62;
+    }
+    .bubble-assistant p:last-child {
+        margin-bottom: 0;
+    }
+    .bubble-assistant ul {
+        margin: 0.35rem 0 0.55rem 1.15rem;
+        padding: 0;
+    }
+    .bubble-assistant li {
+        margin-bottom: 0.25rem;
+        color: var(--text) !important;
+    }
+    .source-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.38rem;
         margin-top: 0.75rem;
-        padding: 0.35rem 0.8rem;
+        padding: 0.32rem 0.78rem;
         border-radius: 8px;
-        background-color: #E6F4F3;
+        background-color: var(--teal-soft);
         color: #0B4F4A !important;
         border: 1px solid #99D5CF;
-        font-size: 0.92rem;
+        font-size: 0.88rem;
         font-weight: 600;
     }
-    .hr-fallback-note {
-        margin-top: 0.7rem;
+    .fallback-box {
+        margin-top: 0.65rem;
         padding: 0.55rem 0.85rem;
-        border-radius: 8px;
+        border-radius: 9px;
         background-color: #FFFBEB;
         color: #78350F !important;
-        border: 1px solid #FCD34D;
-        font-size: 0.95rem;
+        border: 1px solid #FDE68A;
+        font-size: 0.9rem;
         line-height: 1.45;
     }
-    .hr-offline-note {
-        margin-top: 0.55rem;
-        font-size: 0.9rem;
-        color: #475569 !important;
+    .offline-caption {
+        margin-top: 0.45rem;
+        font-size: 0.84rem;
+        color: var(--muted) !important;
     }
-    .hr-disclaimer {
+
+    /* Chat input bar */
+    [data-testid="stChatInput"] {
+        background-color: var(--surface) !important;
+        border: 1.5px solid #CBD5E1 !important;
+        border-radius: 14px !important;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06) !important;
+    }
+    [data-testid="stChatInput"] textarea {
+        color: var(--text) !important;
+        background-color: var(--surface) !important;
+        font-size: 1.01rem !important;
+    }
+
+    .footer-disclaimer {
         text-align: center;
-        font-size: 0.92rem;
-        color: #334155 !important;
-        margin-top: 0.9rem;
-        padding-top: 0.7rem;
-        border-top: 1px solid #CBD5E1;
+        font-size: 0.87rem;
+        color: var(--muted);
+        margin-top: 0.75rem;
+        padding-top: 0.65rem;
+        border-top: 1px solid var(--border);
+    }
+
+    /* Tablet & Mobile responsiveness */
+    @media (max-width: 768px) {
+        .block-container {
+            padding-left: 0.85rem !important;
+            padding-right: 0.85rem !important;
+            padding-top: 0.9rem !important;
+        }
+        .hero-card {
+            flex-direction: column;
+            align-items: flex-start;
+            padding: 1.25rem;
+        }
+        .hero-headline {
+            font-size: 1.45rem;
+        }
+        .bubble-user, .bubble-assistant {
+            max-width: 90%;
+            font-size: 0.97rem;
+        }
+        .top-navbar {
+            padding: 0.85rem 1rem;
+        }
     }
 </style>
 """
 
 
-@st.cache_data(show_spinner=False)
-def _load_handbook_metadata_cached(path_str: str, mtime_ns: int) -> tuple[list[str], list[str]]:
-    """Parse handbook topics and verified suggested questions once per file version."""
-    text = load_handbook()
-    chunks = chunk_by_section(text)
-    active_chunks = [c for c in chunks if not c.is_superseded]
-    active_text = "\n".join(f"{c.section_title} {c.body}".lower() for c in active_chunks)
-
-    seen_chapters: set[str] = set()
-    topics: list[str] = []
-    for ch in active_chunks:
-        label = f"{ch.chapter_num}. {ch.chapter_title}" if ch.chapter_num.isdigit() else ch.chapter_title
-        if label not in seen_chapters:
-            seen_chapters.add(label)
-            topics.append(label)
-
-    suggestions = [q for q, kw in _SUGGESTED_CANDIDATES if kw in active_text]
-    return topics, suggestions
-
-
 @st.cache_resource(show_spinner=False)
-def _warm_backend_index(path_str: str, mtime_ns: int) -> bool:
-    """Pre-build and cache the hybrid retrieval index on startup."""
-    _get_index()
-    return True
+def _load_handbook_state_cached(path_str: str, mtime_ns: int) -> tuple[list[str], list[tuple[str, str, str]]]:
+    """Build index once per handbook file version and derive covered categories & suggestions."""
+    retriever, _, _, _ = _get_index()
+    active_chunks = [c for c in retriever.chunks if not c.is_superseded]
+    active_text = "\n".join(f"{c.chapter_title} {c.section_title} {c.body}".lower() for c in active_chunks)
+
+    categories = [cat for cat, keywords in _POLICY_CATEGORIES if any(kw in active_text for kw in keywords)]
+    suggestions = [(q, tag, sub) for q, tag, sub, kw in _SUGGESTED_CARDS if kw in active_text]
+    return categories, suggestions
 
 
-def _check_handbook_topics_and_suggestions() -> tuple[bool, list[str], list[str]]:
-    """Inspect the actual handbook to list supported chapters and valid suggested questions."""
+def _get_handbook_ui_state() -> tuple[bool, list[str], list[tuple[str, str, str]]]:
+    """Inspect the active handbook safely without repeated disk reads or re-indexing."""
     hb = handbook_path()
     if not hb.exists():
         return False, [], []
     try:
         mtime_ns = hb.stat().st_mtime_ns
-        topics, suggestions = _load_handbook_metadata_cached(str(hb), mtime_ns)
-        _warm_backend_index(str(hb), mtime_ns)
-        return True, topics, suggestions
+        categories, suggestions = _load_handbook_state_cached(str(hb), mtime_ns)
+        return True, categories, suggestions
     except OSError:
         return False, [], []
 
 
-@st.cache_data(ttl=15, show_spinner=False)
-def _check_model_reachability_cached(base: str, has_key: bool, timeout: float = 0.5) -> bool:
+@st.cache_data(ttl=20, show_spinner=False)
+def _check_model_reachability_cached(base: str, has_key: bool, timeout: float = 0.4) -> bool:
     """Cached reachability check so Streamlit reruns never block on repeated HTTP probes."""
     key = os.environ.get("LLM_API_KEY", "") if has_key else ""
     headers = {}
@@ -271,7 +498,7 @@ def _check_model_reachability_cached(base: str, has_key: bool, timeout: float = 
         return False
 
 
-def _check_model_reachability(timeout: float = 0.5) -> bool:
+def _check_model_reachability(timeout: float = 0.4) -> bool:
     """Check whether the configured LLM endpoint responds without exposing URLs or keys."""
     base = os.environ.get("LLM_BASE_URL", "http://localhost:11434/v1").rstrip("/")
     has_key = bool(os.environ.get("LLM_API_KEY", ""))
@@ -279,7 +506,7 @@ def _check_model_reachability(timeout: float = 0.5) -> bool:
 
 
 def _normalize_backend_result(raw_result: object) -> tuple[str, str | None]:
-    """Safely normalize backend output without duplicating backend logic."""
+    """Normalize backend return structure without duplicating backend logic."""
     if isinstance(raw_result, dict):
         ans = str(raw_result.get("answer") or "Please ask HR").strip()
         sec = raw_result.get("section")
@@ -291,72 +518,176 @@ def _normalize_backend_result(raw_result: object) -> tuple[str, str | None]:
     return text, None
 
 
+def _format_answer_html(text: str) -> str:
+    """Format multi-line paragraphs and bullet lists safely using HTML escaping."""
+    blocks: list[str] = []
+    bullets: list[str] = []
+
+    def flush_bullets() -> None:
+        if bullets:
+            items = "".join(f"<li>{html.escape(b)}</li>" for b in bullets)
+            blocks.append(f"<ul>{items}</ul>")
+            bullets.clear()
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            flush_bullets()
+            continue
+        if line.startswith(("- ", "* ", "• ")):
+            bullets.append(line[2:].strip())
+        else:
+            flush_bullets()
+            blocks.append(f"<p>{html.escape(line)}</p>")
+
+    flush_bullets()
+    return "".join(blocks) if blocks else f"<p>{html.escape(text)}</p>"
+
+
+def _render_navbar(handbook_ok: bool, model_online: bool) -> None:
+    if not handbook_ok:
+        pill = '<span class="status-pill status-err">● Handbook Missing</span>'
+    elif model_online:
+        pill = '<span class="status-pill status-ready">● Assistant Ready</span>'
+    else:
+        pill = '<span class="status-pill status-warn">● Model Offline (Fallback Active)</span>'
+
+    st.markdown(
+        f"""
+        <div class="top-navbar">
+            <div class="nav-left">
+                {_BRAND_SVG}
+                <div>
+                    <div class="nav-title-row">
+                        <span class="nav-title">HR Policy Assistant</span>
+                        <span class="nav-company-tag">Tarangini Softworks</span>
+                    </div>
+                    <p class="nav-subtitle">Intelligent Employee Policy Support</p>
+                </div>
+            </div>
+            <div>{pill}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def _render_hero() -> None:
+    st.markdown(
+        f"""
+        <div class="hero-card">
+            <div>{_HERO_SVG}</div>
+            <div>
+                <h1 class="hero-headline">Your HR Questions. Clear Answers.</h1>
+                <p class="hero-desc">
+                    Get quick answers to employee policies, workplace guidelines, leave information,
+                    and HR procedures.
+                </p>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def _render_user_message(text: str) -> None:
     safe = html.escape(text)
     st.markdown(
-        f'<div class="hr-chat-row-user"><div class="hr-bubble-user">{safe}</div></div>',
+        f"""
+        <div class="chat-row chat-row-user">
+            <div class="bubble-user">{safe}</div>
+            <div class="avatar avatar-user" title="Employee">You</div>
+        </div>
+        """,
         unsafe_allow_html=True,
     )
 
 
 def _render_assistant_message(ans: str, section: str | None, model_offline_note: bool = False) -> None:
-    safe_ans = html.escape(ans)
+    formatted_body = _format_answer_html(ans)
     is_refusal = section is None or "ask hr" in re.sub(r"\s+", " ", ans.lower())
 
     extra_html = ""
     if section and not is_refusal:
         safe_sec = html.escape(section)
-        extra_html += f'<div class="hr-source-badge">📘 Source: Section {safe_sec}</div>'
+        extra_html += f'<div class="source-badge">📄 Source: Section {safe_sec}</div>'
     else:
         extra_html += (
-            '<div class="hr-fallback-note">'
-            "⚠️ This topic is not clearly covered in the handbook or cannot be resolved from policy text. "
-            "Please contact HR directly."
+            '<div class="fallback-box">'
+            "This question is not covered or cannot be resolved from the available handbook. "
+            "<strong>Please ask HR</strong> directly."
             "</div>"
         )
 
     if model_offline_note:
         extra_html += (
-            '<div class="hr-offline-note">'
-            "Note: Language model endpoint was unavailable; this response used grounded handbook extraction."
+            '<div class="offline-caption">'
+            "Language model endpoint unavailable; answered using grounded handbook extraction."
             "</div>"
         )
 
     st.markdown(
-        f'<div class="hr-chat-row-assistant"><div class="hr-bubble-assistant">{safe_ans}{extra_html}</div></div>',
+        f"""
+        <div class="chat-row chat-row-assistant">
+            <div class="avatar avatar-bot" title="HR Assistant">HR</div>
+            <div class="bubble-assistant">{formatted_body}{extra_html}</div>
+        </div>
+        """,
         unsafe_allow_html=True,
     )
 
 
-def _handle_question(question_text: str, model_online: bool, fast_mode: bool = False) -> None:
-    cleaned = question_text.strip()
-    if not cleaned:
+def _reset_conversation() -> None:
+    st.session_state.messages = []
+    st.session_state.is_processing = False
+    st.session_state.last_submitted = None
+
+
+def _submit_question(question_text: str, model_online: bool, fast_mode: bool = False) -> None:
+    """Process one non-empty question safely through assistant.qa.answer."""
+    cleaned = " ".join(question_text.strip().split())
+    if not cleaned or st.session_state.get("is_processing"):
         return
 
+    # Prevent accidental duplicate back-to-back submission of an identical active prompt
+    if (
+        st.session_state.messages
+        and st.session_state.messages[-1]["role"] == "assistant"
+        and len(st.session_state.messages) >= 2
+        and st.session_state.messages[-2]["content"] == cleaned
+        and st.session_state.get("last_submitted") == cleaned
+    ):
+        return
+
+    st.session_state.is_processing = True
+    st.session_state.last_submitted = cleaned
     st.session_state.messages.append({"role": "user", "content": cleaned})
+
     prev_fast = os.environ.get("ASSISTANT_FAST_MODE")
     if fast_mode:
         os.environ["ASSISTANT_FAST_MODE"] = "1"
     else:
         os.environ.pop("ASSISTANT_FAST_MODE", None)
 
-    spinner_msg = "Searching handbook..." if fast_mode else "Searching handbook and verifying policy..."
-    with st.spinner(spinner_msg):
-        try:
-            raw = answer(cleaned)
-            ans, sec = _normalize_backend_result(raw)
-            err_msg = None
-        except FileNotFoundError:
-            ans, sec = "Handbook file not found. Please generate the handbook first.", None
-            err_msg = "Handbook not found. Run `python data/generate.py --me <your-email>` from the project root."
-        except Exception:
-            ans, sec = "Please ask HR", None
-            err_msg = "An unexpected error occurred while consulting the handbook."
-        finally:
-            if prev_fast is None:
-                os.environ.pop("ASSISTANT_FAST_MODE", None)
-            else:
-                os.environ["ASSISTANT_FAST_MODE"] = prev_fast
+    spinner_label = "Searching handbook..." if fast_mode else "Searching handbook and verifying answer..."
+    try:
+        with st.spinner(spinner_label):
+            try:
+                raw = answer(cleaned)
+                ans, sec = _normalize_backend_result(raw)
+                err_msg = None
+            except FileNotFoundError:
+                ans, sec = "Please ask HR", None
+                err_msg = "Handbook file not found. Run `python data/generate.py --me <your-email>` first."
+            except Exception:
+                ans, sec = "Please ask HR", None
+                err_msg = "Unable to complete the request right now. Please try again or contact HR."
+    finally:
+        st.session_state.is_processing = False
+        if prev_fast is None:
+            os.environ.pop("ASSISTANT_FAST_MODE", None)
+        else:
+            os.environ["ASSISTANT_FAST_MODE"] = prev_fast
 
     st.session_state.messages.append(
         {
@@ -369,42 +700,42 @@ def _handle_question(question_text: str, model_online: bool, fast_mode: bool = F
     )
 
 
-def main() -> None:
-    st.set_page_config(
-        page_title="HR Policy Assistant | Tarangini Softworks",
-        page_icon="🏢",
-        layout="wide",
-        initial_sidebar_state="expanded",
-    )
-    st.markdown(_CUSTOM_CSS, unsafe_allow_html=True)
-
-    if "messages" not in st.session_state:
-        st.session_state.messages = []
-
-    handbook_ok, supported_topics, suggested_questions = _check_handbook_topics_and_suggestions()
-    model_online = _check_model_reachability() if handbook_ok else False
-
-    # Sidebar
+def _render_sidebar(handbook_ok: bool, categories: list[str]) -> bool:
     with st.sidebar:
-        st.markdown("### 🏢 Tarangini Softworks")
-        st.caption("HR Policy Assistant")
+        st.markdown(
+            f"""
+            <div class="sb-brand">
+                {_BRAND_SVG}
+                <div>
+                    <div class="sb-brand-title">Tarangini Softworks</div>
+                    <div class="sb-brand-sub">HR Policy Assistant</div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
         st.divider()
 
-        st.markdown("**About the Assistant**")
+        st.markdown('<div class="sb-section-label">About the Assistant</div>', unsafe_allow_html=True)
         st.write(
-            "Answers employee questions strictly using the Tarangini Softworks HR Handbook, "
-            "cites the exact section, and replies **Please ask HR** when a topic is not covered."
+            "Provides accurate answers strictly from the company employee handbook, cites the "
+            "supporting section, and replies **Please ask HR** when information is not covered."
         )
 
-        st.markdown("**How to Use**")
-        st.markdown(
-            "1. Ask an HR question below or pick a sample topic.\n"
-            "2. Check the **Source Section** badge on every answer.\n"
-            "3. Contact HR directly if the assistant replies **Please ask HR**."
-        )
+        st.markdown('<div class="sb-section-label">Policy Categories</div>', unsafe_allow_html=True)
+        if handbook_ok and categories:
+            chips = "".join(f'<span class="sb-cat-chip">✓ {html.escape(c)}</span>' for c in categories)
+            st.markdown(f'<div class="sb-cat-list">{chips}</div>', unsafe_allow_html=True)
+        else:
+            st.caption("Generate `data/handbook.md` to view covered policy categories.")
 
-        if st.button("🗑️ Clear Chat", use_container_width=True):
-            st.session_state.messages = []
+        st.markdown('<div class="sb-section-label">Quick Actions</div>', unsafe_allow_html=True)
+        col_new, col_clear = st.columns(2)
+        if col_new.button("✨ New Chat", key="new_chat_btn", use_container_width=True):
+            _reset_conversation()
+            st.rerun()
+        if col_clear.button("🗑️ Clear Conversation", key="clear_chat_btn", use_container_width=True):
+            _reset_conversation()
             st.rerun()
 
         fast_mode = st.toggle(
@@ -413,101 +744,103 @@ def main() -> None:
             help="Uses instant grounded handbook extraction without waiting for local Ollama CPU inference.",
         )
 
-        st.divider()
-        with st.expander("📚 Supported Handbook Topics", expanded=False):
-            if supported_topics:
-                for topic in supported_topics:
-                    st.markdown(f"- {topic}")
-            else:
-                st.info("Generate `data/handbook.md` to load supported topics.")
-
-        st.divider()
-        st.markdown("**Technology**")
-        st.caption(
-            "Python • Section Chunking • Hybrid Retrieval (BM25 + TF-IDF/LSA) • "
-            "Grounded Verification • Streamlit"
+        st.markdown('<div class="sb-section-label">Important Notice</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="sb-notice-box">'
+            "Answers are based on the available employee handbook. For policies not covered in the "
+            "handbook, please contact HR."
+            "</div>",
+            unsafe_allow_html=True,
         )
+    return fast_mode
 
-    # Header status pill
-    if not handbook_ok:
-        status_html = '<span class="hr-status-pill hr-status-err">● Handbook Missing</span>'
-    elif model_online:
-        status_html = '<span class="hr-status-pill hr-status-ready">● Assistant Ready</span>'
-    else:
-        status_html = '<span class="hr-status-pill hr-status-warn">● Model Unavailable (Fallback Mode)</span>'
 
-    st.markdown(
-        f"""
-        <div class="hr-header-card">
-            <div>
-                <div class="hr-header-company">Tarangini Softworks</div>
-                <h1 class="hr-header-title">HR Policy Assistant</h1>
-                <p class="hr-header-sub">Your intelligent guide to company HR policies</p>
-            </div>
-            <div>{status_html}</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+def _render_suggested_cards(suggestions: list[tuple[str, str, str]], model_online: bool, fast_mode: bool) -> None:
+    if not suggestions:
+        return
+    st.markdown("**Suggested Questions**")
+    for row_start in range(0, len(suggestions), 2):
+        row_items = suggestions[row_start : row_start + 2]
+        cols = st.columns(len(row_items))
+        for offset, (col, (q_text, tag, subtitle)) in enumerate(zip(cols, row_items)):
+            idx = row_start + offset
+            label = f"{q_text}\n[{tag}] — {subtitle}"
+            if col.button(
+                label,
+                key=f"suggested_{idx}",
+                use_container_width=True,
+                disabled=bool(st.session_state.get("is_processing")),
+            ):
+                st.session_state.last_submitted = None
+                _submit_question(q_text, model_online, fast_mode=fast_mode)
+                st.rerun()
+
+
+def main() -> None:
+    st.set_page_config(
+        page_title="HR Policy Assistant | Tarangini Softworks",
+        page_icon="📘",
+        layout="wide",
+        initial_sidebar_state="expanded",
     )
+    st.markdown(_CUSTOM_CSS, unsafe_allow_html=True)
+
+    if "messages" not in st.session_state:
+        st.session_state.messages = []
+    if "is_processing" not in st.session_state:
+        st.session_state.is_processing = False
+    if "last_submitted" not in st.session_state:
+        st.session_state.last_submitted = None
+
+    handbook_ok, categories, suggestions = _get_handbook_ui_state()
+    model_online = _check_model_reachability() if handbook_ok else False
+
+    fast_mode = _render_sidebar(handbook_ok, categories)
+    _render_navbar(handbook_ok, model_online)
 
     if not handbook_ok:
         st.error(
-            "The HR handbook file (`data/handbook.md`) was not found. "
+            "Employee handbook (`data/handbook.md`) not found. "
             "Run `python data/generate.py --me <your-email>` from the project root and refresh."
         )
     elif not model_online:
         st.warning(
-            "The AI model endpoint is currently unreachable. You can still browse the welcome page and ask questions "
-            "using grounded handbook extraction, or start Ollama (`ollama run llama3.2`) for full natural-language answers."
+            "The AI language model endpoint is currently unavailable. You can still ask questions using "
+            "grounded handbook extraction, or start Ollama (`ollama run llama3.2`) for full responses."
         )
 
-    # Welcome card when chat is empty
+    # Show Hero + Suggested Question Cards prominently when starting a new conversation
     if not st.session_state.messages:
-        st.markdown(
-            """
-            <div class="hr-welcome-card">
-                <strong>👋 Welcome!</strong> Ask any question about leave, hybrid work, travel allowances,
-                expenses, IT equipment, insurance, or company conduct. Every answer is grounded strictly in the
-                official handbook with its section reference.
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        _render_hero()
+        _render_suggested_cards(suggestions, model_online, fast_mode)
+    else:
+        for msg in st.session_state.messages:
+            if msg["role"] == "user":
+                _render_user_message(msg["content"])
+            else:
+                if msg.get("error"):
+                    st.error(msg["error"])
+                _render_assistant_message(
+                    msg["content"],
+                    msg.get("section"),
+                    model_offline_note=bool(msg.get("offline_note")),
+                )
 
-    # Suggested questions verified against the actual handbook
-    if suggested_questions:
-        st.markdown("**Suggested questions:**")
-        cols = st.columns(len(suggested_questions))
-        for idx, (col, q_text) in enumerate(zip(cols, suggested_questions)):
-            if col.button(q_text, key=f"suggested_{idx}", use_container_width=True):
-                _handle_question(q_text, model_online, fast_mode=fast_mode)
-                st.rerun()
-
-    # Render chat history
-    for msg in st.session_state.messages:
-        if msg["role"] == "user":
-            _render_user_message(msg["content"])
-        else:
-            if msg.get("error"):
-                st.error(msg["error"])
-            _render_assistant_message(
-                msg["content"],
-                msg.get("section"),
-                model_offline_note=bool(msg.get("offline_note")),
-            )
-
-    # Chat input
-    user_prompt = st.chat_input("Ask anything about company HR policies...")
+    user_prompt = st.chat_input(
+        "Ask anything about company HR policies...",
+        disabled=not handbook_ok or bool(st.session_state.get("is_processing")),
+    )
     if user_prompt is not None:
         if not user_prompt.strip():
             st.warning("Please enter a question about company HR policies.")
         else:
-            _handle_question(user_prompt, model_online, fast_mode=fast_mode)
+            st.session_state.last_submitted = None
+            _submit_question(user_prompt, model_online, fast_mode=fast_mode)
             st.rerun()
 
     st.markdown(
-        '<div class="hr-disclaimer">'
-        "Answers are based on the company HR handbook. For unclear or uncovered policies, please contact HR."
+        '<div class="footer-disclaimer">'
+        "Answers are based on the available employee handbook. For policies not covered in the handbook, please contact HR."
         "</div>",
         unsafe_allow_html=True,
     )

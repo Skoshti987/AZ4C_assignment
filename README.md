@@ -1,56 +1,37 @@
 # AZ4C Level 4: Tarangini Softworks HR Policy Assistant
 
-An evidence-grounded AI-powered HR Policy Assistant built with Python, RAG, hybrid retrieval, and Streamlit.
+An evidence-grounded AI-powered HR Policy Assistant built with Python, RAG, hybrid retrieval, and a modern Streamlit web interface.
 
 ## Project Overview
 
-Tarangini Softworks has 1,200 employees and a 25-chapter, 100+ section employee handbook (`data/handbook.md`). This assistant answers employee questions strictly from the handbook, cites the exact supporting section (e.g., `4.1 Casual leave`), refuses unsupported or conflicting questions with `"Please ask HR"`, ignores outdated/superseded policies (Appendix A), and resists prompt injection.
+Tarangini Softworks has 1,200 employees and a 25-chapter, 100+ section employee handbook (`data/handbook.md`). This assistant answers employee questions strictly from the handbook, cites the exact supporting policy section (for example, `4.1 Casual leave`), refuses unsupported, conflicting, or ambiguous questions with `"Please ask HR"`, ignores outdated policies in Appendix A, and blocks prompt injection.
 
-## Business Problem
+## Main Features
 
-HR receives hundreds of repetitive questions daily about leave limits, hybrid work schedules, travel allowances, expense claims, and notice periods. Guessing or returning an outdated number can cause financial or compliance harm, so accuracy and safe refusal are critical.
-
-## Features
-
-- **Handbook-only answering:** Reads the handbook dynamically via `handbook_path()` and `load_handbook()` (`$HANDBOOK_PATH` or `data/handbook.md`), with zero hardcoded numbers.
-- **Professional Streamlit Web UI (`app.py`):** Enterprise navy-and-teal chat interface with readiness indicator, sidebar supported topics (read dynamically from the handbook), clickable suggested questions, right-aligned employee bubbles, left-aligned assistant cards with source badges, fallback notices, empty-input checks, and Clear Chat.
-- **Section-aware chunking & comparison:** Implements section-based chunking (primary), fixed-size overlapping chunking, and paragraph chunking while preserving chapter, section, optional page, and supersession metadata.
-- **Hybrid retrieval:** Combines Okapi BM25 keyword precision with TF-IDF + `TruncatedSVD` (LSA) vector similarity, Appendix B abbreviation expansion, and HR synonyms.
-- **Multi-part & cross-reference support:** Splits compound questions, verifies every part before answering, expands `see X.Y` cross-references, and returns the first part's section.
-- **Safety guardrails & offline fallback:** Detects explicitly superseded policies, escalates unresolved conflicts, blocks prompt injections, validates numeric grounding, and falls back to grounded extraction if the LLM endpoint is unreachable.
-
-## UI Screenshots & Visual Overview
-
-When running `streamlit run app.py`, the interface provides:
-- **Header & Status Bar:** Displays *Tarangini Softworks — HR Policy Assistant* with a live readiness pill (`Assistant Ready`, `Model Unavailable (Fallback Mode)`, or `Handbook Missing`).
-- **Sidebar:** Shows the assistant overview, usage steps, a **Clear Chat** button, and an expandable **Supported Handbook Topics** list generated directly from the active handbook.
-- **Chat Area:** Includes a welcome card, clickable suggested questions verified against the handbook, right-aligned employee messages, left-aligned assistant answers with distinct `Source: Section X.Y ...` badges, and clear `"Please ask HR"` fallback cards for unsupported queries.
-
-*(Add screenshots from your local `streamlit run app.py` session to `docs/screenshots/` if desired before recording your demo video.)*
+- **Modern SaaS Web UI (`app.py`):** Clean Linear/Notion/Stripe-inspired white-and-navy interface with teal accents, top navigation bar, readiness status pill, hero welcome section, 2×2 clickable suggested question cards verified against the handbook, responsive desktop/tablet/mobile layout, and a collapsible sidebar.
+- **Grounded Answering (`assistant/qa.py`):** Calls `handbook_path()` and `load_handbook()` dynamically with zero hardcoded handbook answers.
+- **Section-Aware Chunking (`assistant/chunking.py`):** Supports section-based chunking (primary), fixed-size overlapping chunking, and paragraph chunking while preserving chapter, section, optional page, and supersession metadata.
+- **Hybrid Retrieval (`assistant/retrieval.py`):** Combines Okapi BM25 keyword precision with TF-IDF + `TruncatedSVD` (LSA) semantic vector similarity, Appendix B abbreviation expansion, and HR synonyms.
+- **Safety & Guardrails (`assistant/safety.py`):** Strips prompt-injection overrides, splits and verifies multi-part questions per part, detects unresolved policy conflicts, verifies numeric grounding, and falls back safely when the LLM endpoint is offline.
+- **High Performance:** Caches handbook parsing and the retrieval index via `@st.cache_resource`, caches model reachability checks via `@st.cache_data(ttl=20)`, memoizes repeated answers (`_ANSWER_CACHE`), fast-exits off-topic queries before calling the LLM, and offers an optional **⚡ Fast Mode (~10ms)** toggle in the sidebar.
 
 ## Technology Stack
 
 - **Language:** Python 3.10+ (tested on Python 3.15.1)
 - **Web UI:** Streamlit
-- **Retrieval & Vector Math:** Pure-Python Okapi BM25, `numpy`, `scikit-learn` (`TfidfVectorizer`, `TruncatedSVD`)
+- **Retrieval & Vectors:** Pure-Python Okapi BM25, `numpy`, `scikit-learn` (`TfidfVectorizer`, `TruncatedSVD`)
 - **LLM Client:** Standard-library OpenAI-compatible HTTP client in [`assistant/llm.py`](assistant/llm.py) (tested locally with Ollama `llama3.2`)
-- **Testing:** `pytest` & `streamlit.testing.v1.AppTest`
-
-## Architecture
-
-1. **Parse & Chunk ([assistant/chunking.py](assistant/chunking.py)):** `parse_handbook_sections` parses Markdown `### X.Y` sections, ignores `## Contents`, skips empty sections safely, extracts Appendix B abbreviations, and flags explicitly superseded sections (`_detect_supersession`).
-2. **Retrieve ([assistant/retrieval.py](assistant/retrieval.py)):** `HybridRetriever` blends normalized BM25 (0.55) and TF-IDF/LSA vector similarity (0.45) plus title/section-ID cues, and redirects superseded queries (`search_active_or_resolve_superseded`) to active replacements.
-3. **Safety & Splitting ([assistant/safety.py](assistant/safety.py)):** `strip_injection_attempt` and `sanitize_handbook_text` neutralize prompt injections; `split_question_parts` splits compound queries; `has_sufficient_retrieval_evidence`, `detect_unresolved_conflict`, and `verify_grounded_answer` gate low-evidence, conflicting, or ungrounded responses.
-4. **Answer Pipeline ([assistant/qa.py](assistant/qa.py)):** Preserves `handbook_path()`, `load_handbook()`, and `answer(question)`. Expands explicit cross-references, prompts `assistant.llm.chat` inside `<handbook_evidence>` XML tags, enforces `< 800` characters, and falls back safely to `_extractive_fallback` when offline.
-5. **Frontend UI ([app.py](app.py)):** Calls `from assistant.qa import answer` directly without duplicating backend logic and never exposes environment variables, API keys, or internal prompts.
+- **Testing:** `pytest` and `streamlit.testing.v1.AppTest`
 
 ## Project Structure
 
 ```text
 .
-├── app.py                        # Streamlit web chatbot interface
+├── .streamlit/
+│   └── config.toml               # Enforces crisp light corporate theme
+├── app.py                        # Modern Streamlit web application
 ├── assistant/
-│   ├── __init__.py               # Exports starter `answer` entry point
+│   ├── __init__.py               # Exports public `answer` entry point
 │   ├── chunking.py               # Section, fixed-size overlap, and paragraph chunkers
 │   ├── llm.py                    # OpenAI-compatible chat client (env-configured)
 │   ├── qa.py                     # Public `handbook_path`, `load_handbook`, `answer`
@@ -75,77 +56,85 @@ When running `streamlit run app.py`, the interface provides:
 └── .gitignore
 ```
 
-## Installation Instructions
+## Installation Instructions (Windows)
 
-```bash
+### 1. Open Project Folder & Create Virtual Environment
+```powershell
+cd "D:\AZ4C assignment"
 python --version
+python -m venv venv
+```
+
+### 2. Activate Virtual Environment
+```powershell
+.\venv\Scripts\Activate.ps1
+```
+*(If PowerShell blocks script execution, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and retry.)*
+
+### 3. Install Dependencies
+```powershell
 python -m pip install -r requirements.txt
 ```
 
-Optional local Ollama setup:
-
-```bash
-ollama pull llama3.2
-ollama list
-```
-
-Environment variables (read by `assistant/llm.py` and `assistant/qa.py`):
-- `LLM_BASE_URL` (default `http://localhost:11434/v1`)
-- `LLM_MODEL` (default `llama3.2`)
-- `LLM_API_KEY` (optional for local Ollama; required for hosted OpenAI/Azure endpoints)
-- `HANDBOOK_PATH` (optional override path; defaults to `data/handbook.md`)
-
-## How to Generate the Challenge Data
-
-Generate `data/handbook.md` and `data/sample_qa.json` using the **exact email address** that received your AZ4C invitation:
-
-```bash
+### 4. Generate Handbook Data (If `data/handbook.md` is not already present)
+Use the **exact email address** that received your AZ4C invitation:
+```powershell
 python data/generate.py --me your.email@example.com
 ```
 
-Both generated files are excluded from Git by `.gitignore`.
+### 5. Optional Ollama Setup (Local AI Model)
+```powershell
+ollama pull llama3.2
+ollama list
+```
+Environment variables used by `assistant/llm.py` and `assistant/qa.py` (never commit keys or `.env` files):
+- `LLM_BASE_URL` (default `http://localhost:11434/v1`)
+- `LLM_MODEL` (default `llama3.2`)
+- `LLM_API_KEY` (not needed for local Ollama; set for Azure OpenAI / hosted endpoints)
+- `HANDBOOK_PATH` (optional override path; defaults to `data/handbook.md`)
 
-## How to Run the Chatbot UI
+## How to Start the Website
 
-From the project root:
-
-```bash
+```powershell
 streamlit run app.py
 ```
-
-Or run the Python backend directly:
-
-```bash
-python -c "from assistant import answer; print(answer('What is the casual leave policy?'))"
-```
+Then open `http://localhost:8501` in your browser.
 
 ## How to Run Tests
 
-```bash
-python -m pytest tests/test_unit.py -v
-python -m pytest tests/test_ui.py -v
+```powershell
+# Fast UI and unit tests (~9 seconds)
+python -m pytest tests/test_ui.py tests/test_unit.py -v
+
+# Starter sample tests
 python -m pytest tests/test_sample.py -v
+
+# 25-question evaluation tests
 python -m pytest tests/test_eval_set.py -v
+
+# Complete test suite (all 50 tests)
 python -m pytest -v
 ```
 
-## Benchmark Instructions
-
-```bash
+To run the chunking, retrieval, and 25-question benchmark script:
+```powershell
 python scripts/run_benchmarks.py
 ```
 
-## Limitations
+## Screenshots
 
-- **Local 3B model sensitivity:** Small local models such as `llama3.2` can be sensitive to subtle multi-condition phrasing compared to larger hosted models.
-- **Lexical/LSA vectors:** TF-IDF + LSA keeps the assistant lightweight and offline-capable, but heavily colloquial paraphrases with few shared stems rely on the HR synonym dictionary.
-- **Derived math:** The assistant quotes exact figures and percentages from the handbook instead of calculating unstated multi-step totals.
+*Screenshots are not yet captured. Add screenshots from your local `streamlit run app.py` session in `docs/screenshots/` and link them below:*
 
-## Future Improvements
+- **Landing & Hero View:** `[Placeholder: docs/screenshots/home_hero.png]` — Top navigation bar, status pill, *"Your HR Questions. Clear Answers."* hero card, 2×2 suggested question cards, and collapsible Policy Categories sidebar.
+- **Grounded Answer with Source Badge:** `[Placeholder: docs/screenshots/grounded_answer.png]` — Right-aligned employee message and left-aligned assistant card displaying `Source: Section 4.1 Casual leave`.
+- **Safe Fallback View:** `[Placeholder: docs/screenshots/ask_hr_fallback.png]` — Unsupported query returning `"Please ask HR"` without fabricated sources.
 
-- Support optional dense neural embeddings when a dedicated embedding endpoint is available.
-- Add a verified arithmetic calculator helper for derived questions (e.g., metro hotel uplift totals).
+## Limitations & Future Improvements
+
+- **Local 3B model latency:** Running `llama3.2` on a laptop CPU takes ~5–6 seconds per uncached LLM call (toggle **Fast Mode** in the sidebar for instant ~10 ms grounded extraction, or use a hosted OpenAI/Azure endpoint).
+- **Lexical/LSA vectors:** TF-IDF + LSA avoids large external embedding downloads; adding optional neural embeddings would further improve recall on heavily colloquial paraphrases.
+- **Derived math:** Exact handbook figures and percentages are quoted verbatim rather than computed with an external calculator tool.
 
 ## Honest AI Usage Disclosure
 
-ChatGPT and Antigravity were used for code assistance, debugging, research organization, and documentation, while the final implementation, UI integration, tests, and experimental measurements were reviewed, executed, and verified locally against the generated handbook and test suites.
+ChatGPT and Antigravity were used for code assistance, UI refinement, debugging, research organization, and documentation, while the final implementation, tests, performance measurements, and results were reviewed and verified locally against the generated handbook and test suites.
