@@ -26,145 +26,189 @@ _SUGGESTED_CANDIDATES: list[tuple[str, str]] = [
 
 _CUSTOM_CSS = """
 <style>
-    .stApp {
-        background-color: #F6F8FB;
-        color: #162436;
+    html, body, .stApp {
+        background-color: #F6F8FB !important;
+        color: #0F172A !important;
         font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+        font-size: 16px;
+    }
+    .stApp p, .stApp li, .stApp label, .stApp span, .stApp div {
+        color: inherit;
     }
     section[data-testid="stSidebar"] {
-        background-color: #FFFFFF;
-        border-right: 1px solid #E2E8F0;
+        background-color: #FFFFFF !important;
+        border-right: 1px solid #CBD5E1;
+        color: #0F172A !important;
+    }
+    section[data-testid="stSidebar"] p,
+    section[data-testid="stSidebar"] li,
+    section[data-testid="stSidebar"] span,
+    section[data-testid="stSidebar"] label,
+    section[data-testid="stSidebar"] .stMarkdown {
+        color: #0F172A !important;
+        font-size: 0.98rem !important;
+        line-height: 1.55 !important;
+    }
+    section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {
+        color: #334155 !important;
+        font-size: 0.9rem !important;
+    }
+    .stButton > button {
+        background-color: #FFFFFF !important;
+        color: #0F2942 !important;
+        border: 1.5px solid #CBD5E1 !important;
+        border-radius: 10px !important;
+        font-size: 0.98rem !important;
+        font-weight: 600 !important;
+        padding: 0.6rem 0.9rem !important;
+        min-height: 3rem !important;
+        line-height: 1.35 !important;
+        transition: all 0.15s ease;
+    }
+    .stButton > button:hover {
+        background-color: #EFF6FF !important;
+        border-color: #0D9488 !important;
+        color: #0F2942 !important;
+    }
+    [data-testid="stChatInput"] textarea {
+        color: #0F172A !important;
+        background-color: #FFFFFF !important;
+        font-size: 1.02rem !important;
     }
     .hr-header-card {
         background: linear-gradient(135deg, #0F2942 0%, #163A5C 100%);
-        color: #FFFFFF;
-        padding: 1.35rem 1.6rem;
+        color: #FFFFFF !important;
+        padding: 1.45rem 1.75rem;
         border-radius: 14px;
-        margin-bottom: 1rem;
-        box-shadow: 0 4px 14px rgba(15, 41, 66, 0.12);
+        margin-bottom: 1.1rem;
+        box-shadow: 0 4px 14px rgba(15, 41, 66, 0.14);
         display: flex;
         justify-content: space-between;
         align-items: center;
         flex-wrap: wrap;
-        gap: 0.75rem;
+        gap: 0.85rem;
     }
     .hr-header-title {
         margin: 0;
-        font-size: 1.55rem;
+        font-size: 1.85rem;
         font-weight: 700;
         letter-spacing: -0.01em;
-        color: #FFFFFF;
+        color: #FFFFFF !important;
     }
     .hr-header-company {
-        font-size: 0.85rem;
-        font-weight: 600;
+        font-size: 0.95rem;
+        font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.08em;
-        color: #5EEAD4;
-        margin-bottom: 0.2rem;
+        color: #5EEAD4 !important;
+        margin-bottom: 0.25rem;
     }
     .hr-header-sub {
         margin: 0.25rem 0 0 0;
-        font-size: 0.95rem;
-        color: #CBD5E1;
+        font-size: 1.05rem;
+        color: #E2E8F0 !important;
     }
     .hr-status-pill {
         display: inline-flex;
         align-items: center;
         gap: 0.45rem;
-        padding: 0.38rem 0.85rem;
+        padding: 0.45rem 0.95rem;
         border-radius: 999px;
-        font-size: 0.82rem;
+        font-size: 0.92rem;
         font-weight: 600;
         white-space: nowrap;
     }
     .hr-status-ready {
-        background-color: rgba(13, 148, 136, 0.22);
-        color: #99F6E4;
-        border: 1px solid rgba(94, 234, 212, 0.45);
+        background-color: rgba(13, 148, 136, 0.26);
+        color: #CCFBF1 !important;
+        border: 1px solid rgba(94, 234, 212, 0.55);
     }
     .hr-status-warn {
-        background-color: rgba(245, 158, 11, 0.22);
-        color: #FDE68A;
-        border: 1px solid rgba(252, 211, 77, 0.45);
+        background-color: rgba(245, 158, 11, 0.26);
+        color: #FEF3C7 !important;
+        border: 1px solid rgba(252, 211, 77, 0.55);
     }
     .hr-status-err {
-        background-color: rgba(239, 68, 68, 0.24);
-        color: #FECACA;
-        border: 1px solid rgba(252, 165, 165, 0.45);
+        background-color: rgba(239, 68, 68, 0.28);
+        color: #FEE2E2 !important;
+        border: 1px solid rgba(252, 165, 165, 0.55);
     }
     .hr-welcome-card {
         background-color: #FFFFFF;
-        border: 1px solid #DCE5F0;
-        border-left: 4px solid #0D9488;
+        color: #0F172A !important;
+        border: 1px solid #CBD5E1;
+        border-left: 5px solid #0D9488;
         border-radius: 12px;
-        padding: 1.1rem 1.25rem;
-        margin-bottom: 1rem;
-        box-shadow: 0 2px 6px rgba(15, 41, 66, 0.04);
+        padding: 1.2rem 1.35rem;
+        margin-bottom: 1.1rem;
+        font-size: 1.05rem;
+        line-height: 1.6;
+        box-shadow: 0 2px 6px rgba(15, 41, 66, 0.05);
     }
     .hr-chat-row-user {
         display: flex;
         justify-content: flex-end;
-        margin: 0.65rem 0;
+        margin: 0.75rem 0;
     }
     .hr-bubble-user {
         background-color: #0F2942;
-        color: #FFFFFF;
-        padding: 0.8rem 1.05rem;
+        color: #FFFFFF !important;
+        padding: 0.9rem 1.15rem;
         border-radius: 14px 14px 4px 14px;
         max-width: 78%;
-        font-size: 0.96rem;
-        line-height: 1.5;
-        box-shadow: 0 2px 6px rgba(15, 41, 66, 0.10);
+        font-size: 1.06rem;
+        line-height: 1.55;
+        box-shadow: 0 2px 6px rgba(15, 41, 66, 0.12);
     }
     .hr-chat-row-assistant {
         display: flex;
         justify-content: flex-start;
-        margin: 0.65rem 0;
+        margin: 0.75rem 0;
     }
     .hr-bubble-assistant {
         background-color: #FFFFFF;
-        color: #162436;
-        border: 1px solid #DCE5F0;
-        padding: 0.95rem 1.15rem;
+        color: #0F172A !important;
+        border: 1px solid #CBD5E1;
+        padding: 1.05rem 1.25rem;
         border-radius: 14px 14px 14px 4px;
         max-width: 82%;
-        font-size: 0.96rem;
-        line-height: 1.55;
-        box-shadow: 0 2px 8px rgba(15, 41, 66, 0.05);
+        font-size: 1.06rem;
+        line-height: 1.6;
+        box-shadow: 0 2px 8px rgba(15, 41, 66, 0.06);
     }
     .hr-source-badge {
         display: inline-block;
-        margin-top: 0.65rem;
-        padding: 0.28rem 0.7rem;
+        margin-top: 0.75rem;
+        padding: 0.35rem 0.8rem;
         border-radius: 8px;
         background-color: #E6F4F3;
-        color: #0F5E59;
-        border: 1px solid #B2E0DC;
-        font-size: 0.82rem;
+        color: #0B4F4A !important;
+        border: 1px solid #99D5CF;
+        font-size: 0.92rem;
         font-weight: 600;
     }
     .hr-fallback-note {
-        margin-top: 0.6rem;
-        padding: 0.45rem 0.75rem;
+        margin-top: 0.7rem;
+        padding: 0.55rem 0.85rem;
         border-radius: 8px;
         background-color: #FFFBEB;
-        color: #92400E;
-        border: 1px solid #FDE68A;
-        font-size: 0.83rem;
+        color: #78350F !important;
+        border: 1px solid #FCD34D;
+        font-size: 0.95rem;
+        line-height: 1.45;
     }
     .hr-offline-note {
-        margin-top: 0.5rem;
-        font-size: 0.8rem;
-        color: #64748B;
+        margin-top: 0.55rem;
+        font-size: 0.9rem;
+        color: #475569 !important;
     }
     .hr-disclaimer {
         text-align: center;
-        font-size: 0.82rem;
-        color: #52637A;
-        margin-top: 0.75rem;
-        padding-top: 0.6rem;
-        border-top: 1px solid #E2E8F0;
+        font-size: 0.92rem;
+        color: #334155 !important;
+        margin-top: 0.9rem;
+        padding-top: 0.7rem;
+        border-top: 1px solid #CBD5E1;
     }
 </style>
 """
